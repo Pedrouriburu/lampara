@@ -4,14 +4,18 @@
 // Reportes > Portfolio (tenencias) y Reportes > Cuenta corriente (movimientos).
 // El archivo se lee acá, en el navegador: a la base suben solo las filas leídas.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { normalizarEscenarios } from '../acciones/calculo'
+import { ESCENARIOS_RESPALDO } from '../acciones/escenarios'
+import { concentracion, palancaDominante, resultadoPosiciones } from '../acciones/posiciones'
 import { accionDe } from '../acciones/universo'
-import { claseSigno } from '../componentes/basicos'
+import { BarraDivergente, claseSigno, MarcaEjemplo } from '../componentes/basicos'
 import { cargarTenencias, esEfectivo, guardarMovimientos, guardarTenencias, listarImportaciones, type Importacion, type Posicion } from '../datos/inviu'
 import { useSesion } from '../datos/sesion'
 import { supabase } from '../datos/supabase'
 import { useEstado } from '../estado/almacen'
-import { decimal1, entero, fechaCorta, pctS } from '../util/formato'
+import { useEdiciones } from '../noticias/ediciones'
+import { decimal1, entero, fechaCorta, pct, pctS } from '../util/formato'
 
 type Estado = { tipo: 'quieto' } | { tipo: 'leyendo'; archivo: string } | { tipo: 'listo'; mensajes: string[] } | { tipo: 'error'; mensaje: string }
 
@@ -209,6 +213,106 @@ export function MiCartera() {
           </p>
         </section>
       )}
+
+      {instrumentos.length > 0 && <EscenariosDeMiCartera instrumentos={instrumentos} moneda={moneda} />}
     </div>
+  )
+}
+
+/** Qué le pasaría a las posiciones reales en cada escenario del día, y por qué. */
+function EscenariosDeMiCartera({ instrumentos, moneda }: { instrumentos: Posicion[]; moneda: 'ARS' | 'USD' }) {
+  const { estado } = useEstado()
+  const { seleccionada } = useEdiciones()
+
+  const propios = !!seleccionada && Array.isArray(seleccionada.escenariosAcciones) && seleccionada.escenariosAcciones.length > 0
+  const delAgente = propios && !seleccionada.esEjemplo
+  const escs = useMemo(
+    () => normalizarEscenarios(propios ? seleccionada.escenariosAcciones! : [...ESCENARIOS_RESPALDO], propios ? seleccionada.fecha : 'ejemplo', estado.probs),
+    [propios, seleccionada, estado.probs],
+  )
+
+  const base = useMemo(() => instrumentos.map((p) => ({ ticker: p.ticker, nombre: p.nombre, clase: p.clase, valor: montoDe(p, moneda) })), [instrumentos, moneda])
+  const r = useMemo(() => resultadoPosiciones(base, estado.universo, escs), [base, estado.universo, escs])
+  if (!r) return null
+
+  const peorEsc = escs[r.iPeor]
+  const conc = concentracion(r.filas, peorEsc)
+  const maxMonto = Math.max(...r.montos.map(Math.abs), 1)
+
+  return (
+    <section className="panel" aria-labelledby="h-esc-cartera">
+      <div className="panel-head">
+        <h2 id="h-esc-cartera">Qué le pasaría a tu cartera</h2>
+        <span className="small muted">{delAgente ? `escenarios del ${fechaCorta(seleccionada!.fecha)}` : <MarcaEjemplo>escenarios de ejemplo</MarcaEjemplo>}</span>
+      </div>
+      <p className="small muted">
+        Cada escenario mueve cinco palancas: riesgo país, S&amp;P 500, tasas de EE.UU., petróleo y dólar. Esto aplica esos movimientos a lo que realmente tenés, ponderado por la plata puesta en cada
+        papel. Es una estimación por sensibilidades, no un pronóstico.
+      </p>
+
+      <div className="selres">
+        {escs.map((e, i) => (
+          <div className="srr" key={e.clave}>
+            <span>
+              {e.nombre} <span className="small muted">{pct(e.prob / 100)}</span>
+            </span>
+            <BarraDivergente valor={r.montos[i]} maximo={maxMonto} />
+            <span className={'v ' + claseSigno(r.rets[i])}>
+              {signoMonto(r.montos[i], moneda)} <span className="small">{pctS(r.rets[i])}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div className="selkpi">
+        <div>
+          <span className="small muted">Esperado</span>
+          <span className={'big ' + claseSigno(r.esperado)}>{pctS(r.esperado)}</span>
+        </div>
+        <div>
+          <span className="small muted">Peor escenario ({peorEsc.nombre})</span>
+          <span className={'big ' + claseSigno(r.peor)}>{signoMonto(r.montos[r.iPeor], moneda)}</span>
+        </div>
+        {conc && (
+          <div>
+            <span className="small muted">Depende sobre todo de</span>
+            <span className="big">{conc.etiqueta}</span>
+          </div>
+        )}
+      </div>
+
+      {conc && conc.parte > 0.6 && (
+        <p className="small">
+          <strong>Estás concentrado:</strong> alrededor del {pct(conc.parte)} de lo que mueve a tu cartera en ese escenario viene de una sola palanca, {conc.etiqueta}. Si esa se mueve en contra, no
+          tenés nada que lo compense.
+        </p>
+      )}
+
+      <h3>Posición por posición, en el peor escenario</h3>
+      <div className="selres">
+        {r.filas
+          .slice()
+          .sort((a, b) => a.rets[r.iPeor] - b.rets[r.iPeor])
+          .map((f) => {
+            const dom = palancaDominante(f.accion, peorEsc)
+            return (
+              <div className="srr" key={f.accion.ticker}>
+                <span>
+                  <span className="num">{f.accion.ticker}</span> <span className="small muted">{pct(f.peso)} de la cartera</span>
+                  {f.accion.estimada && <span className="small muted"> · sensibilidad estimada</span>}
+                </span>
+                <span className="small muted">{dom ? `la mueve sobre todo ${dom.etiqueta}` : 'no la mueve ninguna palanca de este escenario'}</span>
+                <span className={'v ' + claseSigno(f.rets[r.iPeor])}>
+                  {signoMonto(f.rets[r.iPeor] * f.valor, moneda)} <span className="small">{pctS(f.rets[r.iPeor])}</span>
+                </span>
+              </div>
+            )
+          })}
+      </div>
+      <p className="small muted">
+        Las sensibilidades son aproximaciones por sector, no medidas con datos de cada empresa, y no incluyen balances, valuación ni noticias propias de cada compañía. Las probabilidades de cada
+        escenario las podés cambiar en <a href="#acciones">Acciones por escenario</a>.
+      </p>
+    </section>
   )
 }
