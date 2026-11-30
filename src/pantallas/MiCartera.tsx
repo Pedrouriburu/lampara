@@ -15,6 +15,8 @@ import { useSesion } from '../datos/sesion'
 import { supabase } from '../datos/supabase'
 import { useEstado } from '../estado/almacen'
 import { useEdiciones } from '../noticias/ediciones'
+import { urlSegura } from '../noticias/tipos'
+import { noticiasQueTocan } from '../noticias/tocan'
 import { decimal1, entero, fechaCorta, pct, pctS } from '../util/formato'
 
 type Estado = { tipo: 'quieto' } | { tipo: 'leyendo'; archivo: string } | { tipo: 'listo'; mensajes: string[] } | { tipo: 'error'; mensaje: string }
@@ -214,6 +216,7 @@ export function MiCartera() {
         </section>
       )}
 
+      {instrumentos.length > 0 && <NoticiasEnMisPosiciones instrumentos={instrumentos} moneda={moneda} />}
       {instrumentos.length > 0 && <EscenariosDeMiCartera instrumentos={instrumentos} moneda={moneda} />}
     </div>
   )
@@ -313,6 +316,77 @@ function EscenariosDeMiCartera({ instrumentos, moneda }: { instrumentos: Posicio
         Las sensibilidades son aproximaciones por sector, no medidas con datos de cada empresa, y no incluyen balances, valuación ni noticias propias de cada compañía. Las probabilidades de cada
         escenario las podés cambiar en <a href="#acciones">Acciones por escenario</a>.
       </p>
+    </section>
+  )
+}
+
+/** Las noticias de la edición del día que alcanzan a cada posición, y por qué. */
+function NoticiasEnMisPosiciones({ instrumentos, moneda }: { instrumentos: Posicion[]; moneda: 'ARS' | 'USD' }) {
+  const { estado } = useEstado()
+  const { seleccionada } = useEdiciones()
+  // Memoizado: si se arma en cada render, el useMemo de abajo no sirve de nada.
+  const items = useMemo(() => seleccionada?.items ?? [], [seleccionada])
+
+  const porPosicion = useMemo(
+    () =>
+      instrumentos
+        .slice()
+        .sort((a, b) => montoDe(b, moneda) - montoDe(a, moneda))
+        .map((p) => {
+          const accion = accionDe(estado.universo, p.ticker, p.nombre, p.clase)
+          return { p, accion, toques: noticiasQueTocan(accion, items).slice(0, 3) }
+        }),
+    [instrumentos, moneda, estado.universo, items],
+  )
+
+  if (!seleccionada || items.length === 0) return null
+  const alcanzadas = porPosicion.filter((x) => x.toques.length).length
+
+  return (
+    <section className="panel" aria-labelledby="h-noti-pos">
+      <div className="panel-head">
+        <div>
+          <div className="eyebrow">{seleccionada.esEjemplo ? <MarcaEjemplo>Noticias de ejemplo</MarcaEjemplo> : `Edición del ${fechaCorta(seleccionada.fecha)}`}</div>
+          <h2 id="h-noti-pos">Las noticias de hoy en tus posiciones</h2>
+        </div>
+        <span className="small muted">
+          {alcanzadas} de {porPosicion.length} alcanzadas
+        </span>
+      </div>
+      <p className="small muted">
+        Una noticia puede llegarle a una acción de dos maneras: nombrándola, o moviendo una palanca a la que esa acción es sensible. La segunda es la que no se ve sola — una suba de tasas en EE.UU. no
+        nombra a ninguna empresa y las mueve a todas.
+      </p>
+      {porPosicion.map(({ p, accion, toques }) => (
+        <div className="item" key={p.ticker}>
+          <div className="item-top">
+            <span className="num">{p.ticker}</span>
+            <span className="small muted">{p.nombre}</span>
+            {accion.estimada && <span className="small muted">· sensibilidad estimada</span>}
+          </div>
+          {toques.length === 0 ? (
+            <p className="small muted">Ninguna noticia de esta edición la alcanza.</p>
+          ) : (
+            <ul className="senales">
+              {toques.map((t) => {
+                const href = urlSegura(t.noticia.url)
+                return (
+                  <li key={(t.noticia.id ?? '') + t.noticia.titulo}>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {t.noticia.titulo}
+                      </a>
+                    ) : (
+                      t.noticia.titulo
+                    )}{' '}
+                    <span className="muted">— {t.porque}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      ))}
     </section>
   )
 }
