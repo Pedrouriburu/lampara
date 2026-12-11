@@ -93,6 +93,13 @@ create policy "movimientos: cada uno la suya" on public.movimientos
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
+-- Permisos de tabla. En Postgres el GRANT va primero y la política de RLS después:
+-- sin estas líneas las políticas de arriba no sirven de nada y la app recibe
+-- "permission denied for table". Se otorgan explícitamente en vez de confiar en
+-- los permisos por defecto del proyecto, que no son parte de la migración.
+grant select, insert, update, delete on public.importaciones, public.tenencias, public.movimientos to authenticated;
+grant all on public.importaciones, public.tenencias, public.movimientos to service_role;
+
 -- Nadie entra sin sesión.
 revoke all on public.importaciones, public.tenencias, public.movimientos from anon;
 
