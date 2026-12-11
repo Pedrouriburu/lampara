@@ -17,10 +17,15 @@ export function estresar(montos: Partial<Montos>, rubros: readonly Rubro[], shoc
   return { total, pnl, pct: total ? pnl / total : 0, detalle }
 }
 
-/** shock = vol · (beta_ar · sA + beta_global · sG), acotado entre −95% y +300%. */
+/**
+ * shock = exp(vol · (beta_ar · sA + beta_global · sG)) − 1, acotado entre −95% y +300%.
+ * El movimiento de los factores se aplica en logaritmos, igual que en la simulación: para shocks chicos
+ * da casi lo mismo que la versión lineal, y en los extremos no inventa caídas del 95% o más.
+ * Con sA = −3 el Merval cae ~63% y los soberanos ~46%, cerca de 2001 (−60% y −70%); antes daba −100% y −61%.
+ */
 export function shocksPorFactores(rubros: readonly Rubro[], sA: number, sG: number): Record<RubroId, number> {
   const out = {} as Record<RubroId, number>
-  for (const r of rubros) out[r.id] = acotar(r.vol * (r.betaAr * sA + r.betaGlobal * sG), SHOCK_MIN, SHOCK_MAX)
+  for (const r of rubros) out[r.id] = acotar(Math.expm1(r.vol * (r.betaAr * sA + r.betaGlobal * sG)), SHOCK_MIN, SHOCK_MAX)
   return out
 }
 

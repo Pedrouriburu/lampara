@@ -6,7 +6,7 @@ export const RUBRO_IDS: RubroId[] = ['pesos', 'mep', 'soberanos', 'ons', 'cer', 
 
 export const RUBROS_BASE: readonly Rubro[] = [
   { id: 'pesos', nombre: 'Pesos (plazo fijo / caución)', corto: 'Pesos', ret: 0.04, vol: 0.28, betaAr: 0.6, betaGlobal: 0.1, golpeCrisis: -0.45 },
-  { id: 'mep', nombre: 'Dólar MEP / billete', corto: 'Dólares', ret: 0.0, vol: 0.01, betaAr: 0.0, betaGlobal: 0.0, golpeCrisis: 0.0 },
+  { id: 'mep', nombre: 'Dólar MEP / billete', corto: 'Dólares', ret: 0.0, vol: 0, betaAr: 0.0, betaGlobal: 0.0, golpeCrisis: 0.0 },
   { id: 'soberanos', nombre: 'Bonos soberanos en USD (AL30, GD30)', corto: 'Soberanos', ret: 0.11, vol: 0.24, betaAr: 0.85, betaGlobal: 0.2, golpeCrisis: -0.45 },
   { id: 'ons', nombre: 'Obligaciones negociables en USD', corto: 'ONs', ret: 0.07, vol: 0.09, betaAr: 0.6, betaGlobal: 0.3, golpeCrisis: -0.15 },
   { id: 'cer', nombre: 'Bonos CER (pesos ajustados)', corto: 'Bonos CER', ret: 0.06, vol: 0.22, betaAr: 0.7, betaGlobal: 0.1, golpeCrisis: -0.4 },

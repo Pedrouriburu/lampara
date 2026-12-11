@@ -55,6 +55,8 @@ export interface ResultadoSimulacion {
   p5: number
   p95: number
   probPerdida: number
+  /** Chance de terminar el plazo perdiendo más del 5%. */
+  probPerdida5: number
   /** Caída máxima mediana desde un pico. */
   caidaTipica: number
   fraccionConCrisis: number
