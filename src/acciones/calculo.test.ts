@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filasGrupo, mejoresEnEscenario, normalizarEscenarios, pesosIguales, resultadoSeleccion, resumenAccion, retAccion, seleccionEquilibrada } from './calculo'
+import { filasGrupo, leGanaAlDolar, mejoresEnEscenario, normalizarEscenarios, pesosIguales, resultadoSeleccion, resumenAccion, retAccion, seleccionEquilibrada } from './calculo'
 import { ESCENARIOS_RESPALDO } from './escenarios'
 import { UNIVERSO_BASE } from './universo'
 
@@ -20,6 +20,16 @@ describe('acciones por escenario', () => {
   it('GGAL da +22,1% si se calma el riesgo país y −39,0% con salto cambiario', () => {
     expect(retAccion(accion('GGAL'), escenario('calma'))).toBeCloseTo(0.221, 10)
     expect(retAccion(accion('GGAL'), escenario('salto'))).toBeCloseTo(-0.39, 10)
+  })
+
+  it('marca las acciones que el modelo lleva al piso y compara contra quedarse en dólares', () => {
+    const extremo = [{ ...escenario('salto'), riesgoPais: 3000, spx: -60, dolar: 200, prob: 100 }]
+    const filas = filasGrupo(UNIVERSO_BASE, 'merval', extremo)
+    expect(filas.some((f) => f.tocaPiso)).toBe(true)
+    expect(leGanaAlDolar(seleccionEquilibrada(filas))).toBe(false)
+    const normales = filasGrupo(UNIVERSO_BASE, 'merval', [{ ...escenario('calma'), prob: 100 }])
+    expect(normales.every((f) => !f.tocaPiso)).toBe(true)
+    expect(leGanaAlDolar(seleccionEquilibrada(normales))).toBe(true)
   })
 
   it('la variación se acota en −90%', () => {

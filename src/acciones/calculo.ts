@@ -17,14 +17,19 @@ export function retAccion(a: Accion, e: Palancas): number {
     a.tasas * ((e.tasas || 0) / 100) +
     a.oil * (e.petroleo || 0) +
     a.dolar * ((e.dolar || 0) / 10)
-  return Math.max(-0.9, pct / 100)
+  return Math.max(PISO, pct / 100)
 }
+
+/** Piso del modelo lineal: más abajo las sensibilidades dejan de tener sentido. */
+export const PISO = -0.9
 
 export interface ResumenAccion {
   rets: number[]
   esperado: number
   peor: number
   puntaje: number
+  /** Algún escenario lleva la acción al piso de −90%: el número real es incierto. */
+  tocaPiso: boolean
 }
 
 const probValida = (e: { prob: number }) => Math.max(0, e.prob || 0)
@@ -35,7 +40,7 @@ export function resumenAccion(a: Accion, escs: readonly EscenarioAcciones[]): Re
   const rets = escs.map((e) => retAccion(a, e))
   const esperado = escs.reduce((s, e, i) => s + (rets[i] * probValida(e)) / tot, 0)
   const peor = rets.length ? Math.min(...rets) : 0
-  return { rets, esperado, peor, puntaje: esperado + 0.5 * Math.min(0, peor) }
+  return { rets, esperado, peor, puntaje: esperado + 0.5 * Math.min(0, peor), tocaPiso: rets.some((r) => r <= PISO) }
 }
 
 export interface FilaAccion extends ResumenAccion {
@@ -48,6 +53,12 @@ export function filasGrupo(universo: readonly Accion[], grupo: Grupo, escs: read
 
 /** Selección equilibrada: las cuatro de mayor puntaje = esperado + 0,5 · mín(0, peor caso). */
 export const seleccionEquilibrada = (filas: readonly FilaAccion[], n = 4) => filas.slice().sort((x, y) => y.puntaje - x.puntaje).slice(0, n)
+
+/**
+ * Quedarse en dólares es la vara contra la que se mide cada acción: 0% en todos los escenarios y
+ * puntaje 0. Si ninguna de la selección le gana, conviene decirlo en vez de recomendar perder menos.
+ */
+export const leGanaAlDolar = (filas: readonly FilaAccion[]) => filas.some((f) => f.puntaje > 0)
 
 /** Las tres de mayor variación en el escenario i. */
 export const mejoresEnEscenario = (filas: readonly FilaAccion[], i: number, n = 3) => filas.slice().sort((x, y) => y.rets[i] - x.rets[i]).slice(0, n)

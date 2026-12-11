@@ -191,7 +191,7 @@ function FranjaMetricas({ r, horizonte }: { r: ResultadoSimulacion | null; horiz
     ['CVaR 95% a 1 mes', fm.monto(r.cvar95), `Pérdida promedio en ese peor 5% (${pct(r.cvar95 / r.total0)})`, 'loss'],
     [`Mediana en ${horizonte}`, fm.monto(r.mediana), `Escenario del medio: ${pctS(r.mediana / r.total0 - 1)}`, ''],
     [`Peor 5% en ${horizonte}`, fm.monto(r.p5), `Uno de cada 20 escenarios termina por debajo (${pctS(r.p5 / r.total0 - 1)})`, 'loss'],
-    ['Chance de perder', pct(r.probPerdida), 'De terminar el plazo con menos de lo invertido', ''],
+    ['Chance de perder', pct(r.probPerdida), `De terminar el plazo con menos de lo invertido. Más de 5%: ${pct(r.probPerdida5)}`, ''],
     ['Caída máxima típica', pct(r.caidaTipica), 'Peor baja desde un pico, en el escenario mediano', 'loss'],
   ]
   return (

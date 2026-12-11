@@ -13,6 +13,7 @@ import {
   probMensual,
   RUBROS_BASE,
   shocksNoticia,
+  SHOCK_MIN,
   shocksPorFactores,
   simular,
   sumaPct,
@@ -55,6 +56,18 @@ describe('simulación Monte Carlo', () => {
     expect(Math.abs(s.cvar95 / cvarTeorico - 1)).toBeLessThan(0.06)
     // Y con un solo rubro, toda la contribución es suya.
     expect(s.contribuciones.find((c) => c.id === 'merval')!.monto).toBe(s.cvar95)
+  })
+
+  it('una cartera 100% en dólares no muestra chance de perder', () => {
+    const s = simular({ ...cero, mep: 10000 }, RUBROS_BASE, OPC)
+    expect(s.probPerdida).toBe(0)
+    expect(s.probPerdida5).toBe(0)
+    expect(s.var95).toBeCloseTo(0, 9)
+  })
+
+  it('perder más de 5% es menos probable que perder algo', () => {
+    expect(r.probPerdida5).toBeLessThanOrEqual(r.probPerdida)
+    expect(r.probPerdida5).toBeGreaterThan(0)
   })
 
   it('misma semilla, mismo resultado; otra semilla, otro resultado', () => {
@@ -129,9 +142,9 @@ describe('stress tests', () => {
     for (const e of ESCENARIOS_HISTORICOS) expect(Object.keys(e.shocks).sort()).toEqual(RUBROS_BASE.map((r) => r.id).sort())
   })
 
-  it('escenario por factores: shock = vol · (beta_ar · sA + beta_global · sG), acotado', () => {
+  it('escenario por factores: shock = exp(vol · (beta_ar · sA + beta_global · sG)) − 1, acotado', () => {
     const s = shocksPorFactores(RUBROS_BASE, -2, 0)
-    expect(s.merval).toBeCloseTo(0.42 * 0.8 * -2, 12)
+    expect(s.merval).toBeCloseTo(Math.exp(0.42 * 0.8 * -2) - 1, 12)
     expect(s.mep).toBeCloseTo(0, 12)
     const extremo = shocksPorFactores([{ ...RUBROS_BASE[5], vol: 5 }], -3, -3)
     expect(extremo.merval).toBe(-0.95)
@@ -139,10 +152,20 @@ describe('stress tests', () => {
     expect(arriba.merval).toBe(3)
   })
 
+  it('el peor escenario por factores queda en la zona de las crisis históricas, sin tocar el piso', () => {
+    // Los dos factores en −3 a la vez: crisis local y global juntas. Ningún rubro llega al −95%.
+    const s = shocksPorFactores(RUBROS_BASE, -3, -3)
+    for (const r of RUBROS_BASE) expect(s[r.id]).toBeGreaterThan(SHOCK_MIN)
+    // Solo el factor argentino en −3: el Merval cae ~63%, cerca de 2001 (−60%), y no −100% como la versión lineal.
+    const local = shocksPorFactores(RUBROS_BASE, -3, 0)
+    expect(local.merval).toBeGreaterThan(-0.7)
+    expect(local.merval).toBeLessThan(-0.55)
+  })
+
   it('una noticia suma su ajuste por rubro al shock de los factores', () => {
     const s = shocksNoticia(RUBROS_BASE, { factorAR: -0.4, factorGlobal: 0, ajustes: { pesos: -0.04 } })
-    expect(s.pesos).toBeCloseTo(0.28 * 0.6 * -0.4 - 0.04, 12)
-    expect(s.cedears).toBeCloseTo(0.17 * 0.1 * -0.4, 12)
+    expect(s.pesos).toBeCloseTo(Math.expm1(0.28 * 0.6 * -0.4) - 0.04, 12)
+    expect(s.cedears).toBeCloseTo(Math.expm1(0.17 * 0.1 * -0.4), 12)
     // Datos rotos no rompen el cálculo.
     expect(shocksNoticia(RUBROS_BASE, { factorAR: 'x', ajustes: null }).merval).toBeCloseTo(0, 12)
   })

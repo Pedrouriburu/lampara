@@ -1,6 +1,6 @@
 // Pestaña Acciones por escenario: escenarios del día, mejores por escenario, tabla de colores y tu selección.
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { filasGrupo, mejoresEnEscenario, normalizarEscenarios, pesosIguales, resultadoSeleccion, seleccionEquilibrada, type FilaAccion } from '../acciones/calculo'
+import { filasGrupo, leGanaAlDolar, mejoresEnEscenario, normalizarEscenarios, pesosIguales, resultadoSeleccion, seleccionEquilibrada, type FilaAccion } from '../acciones/calculo'
 import { ESCENARIOS_RESPALDO } from '../acciones/escenarios'
 import { nombreGrupo, type Grupo } from '../acciones/universo'
 import { BarraDivergente, CampoNumero, Chip, claseSigno, MarcaEjemplo, Seg } from '../componentes/basicos'
@@ -49,6 +49,7 @@ export function Acciones({ edicion, lectura }: Props) {
   )
   const filas = useMemo(() => filasGrupo(estado.universo, grupo, escs), [estado.universo, grupo, escs])
   const equilibrada = useMemo(() => seleccionEquilibrada(filas), [filas])
+  const ganaAlgo = useMemo(() => leGanaAlDolar(equilibrada), [equilibrada])
   const sel = estado.sel[grupo]
   const resSel = useMemo(() => resultadoSeleccion(sel, estado.universo, escs), [sel, estado.universo, escs])
 
@@ -157,7 +158,12 @@ export function Acciones({ edicion, lectura }: Props) {
             <span className="ph">Selección equilibrada</span>
             <h3>Aguanta mejor entre escenarios</h3>
             <ListaPick filas={equilibrada} valor={(f) => f.esperado} />
-            <span className="small muted">Esperado ponderado por probabilidad</span>
+            <span className="small muted">Esperado ponderado por probabilidad. Quedarse en dólares: 0% en todos los escenarios.</span>
+            {!ganaAlgo && (
+              <span className="small" role="note">
+                Con estas probabilidades ninguna acción le gana a quedarse en dólares: estas son las que menos pierden, no una compra recomendada.
+              </span>
+            )}
             <button type="button" className="link" onClick={() => usar(equilibrada.map((f) => f.a.ticker))}>
               Usar estas en mi selección
             </button>
@@ -235,7 +241,10 @@ function ListaPick({ filas, valor }: { filas: FilaAccion[]; valor: (f: FilaAccio
       {filas.map((f) => (
         <li key={f.a.ticker}>
           <span className="tk">{f.a.ticker}</span>
-          <span className="sec">{f.a.sector}</span>
+          <span className="sec">
+            {f.a.sector}
+            {f.tocaPiso && <span title="En algún escenario el modelo la lleva al piso de −90%: ahí el número es solo una cota"> · toca el piso</span>}
+          </span>
           <span className={'rv ' + (valor(f) < 0 ? 'loss' : 'gain')}>{pctS(valor(f))}</span>
         </li>
       ))}

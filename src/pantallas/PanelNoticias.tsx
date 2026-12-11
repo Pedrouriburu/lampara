@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { BarraDivergente, claseSigno, MarcaEjemplo } from '../componentes/basicos'
 import { useClaude } from '../datos/claude'
 import { useEstado } from '../estado/almacen'
+import { ATRASO_AVISO, diasDeAtraso } from '../noticias/atraso'
 import { useEdiciones } from '../noticias/ediciones'
 import { impactoNoticia, masGolpeado } from '../noticias/impacto'
 import { urlSegura, type Noticia } from '../noticias/tipos'
@@ -42,6 +43,7 @@ export function PanelNoticias({ llevarAFactores }: PropsNoticias) {
   const combinado = impactoNoticia(montos, estado.rubros, { factorAR: esc.factorAR, factorGlobal: esc.factorGlobal })
   const mx = Math.max(0.05, ...items.map((n) => Math.abs(impactoNoticia(montos, estado.rubros, n).pct)))
   const fuentes = (e.fuentes ?? []).filter((f) => urlSegura(f.url))
+  const atraso = origen === 'agente' && ediciones[0] ? diasDeAtraso(ediciones[0].fecha) : null
 
   return (
     <section className="panel news" aria-labelledby="h-news">
@@ -65,10 +67,17 @@ export function PanelNoticias({ llevarAFactores }: PropsNoticias) {
           <MarcaEjemplo>Edición de ejemplo</MarcaEjemplo> {nota ?? 'Noticias inventadas para mostrar cómo funciona el panel.'} Los impactos sí se calculan con tu cartera.
         </p>
       ) : (
-        <p className="small muted">
-          Edición del {fechaLarga(e.fecha)}
-          {e.generada ? ` · leída por el agente ${horaCorta(e.generada)} h` : ''} · {items.length} noticias
-        </p>
+        <>
+          {atraso != null && atraso >= ATRASO_AVISO && (
+            <p className="aviso-ej" role="status">
+              La última edición del agente es del {fechaLarga(ediciones[0].fecha)}, hace {atraso} días. Las noticias pueden estar desactualizadas.
+            </p>
+          )}
+          <p className="small muted">
+            Edición del {fechaLarga(e.fecha)}
+            {e.generada ? ` · leída por el agente ${horaCorta(e.generada)} h` : ''} · {items.length} noticias
+          </p>
+        </>
       )}
 
       <div className="pano">
