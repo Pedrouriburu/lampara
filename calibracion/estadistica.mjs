@@ -1,0 +1,156 @@
+// Cuentas de la calibración: funciones puras, sin red. Se prueban en estadistica.test.mjs.
+//
+// Todo trabaja con series mensuales: un Map de 'AAAA-MM' al último valor del mes.
+
+/** Último valor de cada mes. Acepta fechas 'AAAA-MM-DD' o 'AAAA-MM' y descarta valores no positivos. */
+export function cierresMensuales(puntos) {
+  const ordenados = puntos
+    .filter((p) => p && typeof p.fecha === 'string' && Number.isFinite(p.valor) && p.valor > 0)
+    .slice()
+    .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
+  const out = new Map()
+  for (const p of ordenados) out.set(p.fecha.slice(0, 7), p.valor)
+  return out
+}
+
+/** Divide dos series mes a mes (por ejemplo, Merval en pesos sobre el dólar CCL). */
+export function dividir(a, b) {
+  const out = new Map()
+  for (const [mes, v] of a) if (b.has(mes)) out.set(mes, v / b.get(mes))
+  return out
+}
+
+/** Meses presentes en todas las series, en orden, desde `desde` y antes de `hasta` (sin incluirlo). */
+export function mesesComunes(series, desde = '0000-00', hasta = '9999-99') {
+  const [primera, ...resto] = series
+  if (!primera) return []
+  return [...primera.keys()].filter((m) => m >= desde && m < hasta && resto.every((s) => s.has(m))).sort()
+}
+
+/** Variaciones logarítmicas entre meses consecutivos de la lista. */
+export function retornosLog(serie, meses) {
+  const out = []
+  for (let i = 1; i < meses.length; i++) out.push(Math.log(serie.get(meses[i]) / serie.get(meses[i - 1])))
+  return out
+}
+
+/** Diferencias simples entre meses consecutivos (para el riesgo país, en puntos básicos). */
+export function diferencias(serie, meses) {
+  const out = []
+  for (let i = 1; i < meses.length; i++) out.push(serie.get(meses[i]) - serie.get(meses[i - 1]))
+  return out
+}
+
+export const media = (x) => (x.length ? x.reduce((s, v) => s + v, 0) / x.length : NaN)
+
+/** Desvío estándar muestral (n − 1). */
+export function desvio(x) {
+  if (x.length < 2) return NaN
+  const m = media(x)
+  return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / (x.length - 1))
+}
+
+export function correlacion(x, y) {
+  const mx = media(x)
+  const my = media(y)
+  let sxy = 0
+  let sxx = 0
+  let syy = 0
+  for (let i = 0; i < x.length; i++) {
+    sxy += (x[i] - mx) * (y[i] - my)
+    sxx += (x[i] - mx) ** 2
+    syy += (y[i] - my) ** 2
+  }
+  return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0
+}
+
+/** Lleva una serie a media 0 y desvío 1. */
+export function estandarizar(x) {
+  const m = media(x)
+  const s = desvio(x)
+  return x.map((v) => (s ? (v - m) / s : 0))
+}
+
+/** Lo que queda de y después de sacarle la parte que explica x (regresión lineal simple). */
+export function residuos(y, x) {
+  const mx = media(x)
+  const my = media(y)
+  let sxy = 0
+  let sxx = 0
+  for (let i = 0; i < x.length; i++) {
+    sxy += (x[i] - mx) * (y[i] - my)
+    sxx += (x[i] - mx) ** 2
+  }
+  const b = sxx ? sxy / sxx : 0
+  return y.map((v, i) => v - my - b * (x[i] - mx))
+}
+
+/**
+ * Factores del modelo a partir de los datos.
+ * - Global: retorno mensual del S&P 500, estandarizado.
+ * - Argentina: baja del riesgo país (−Δ en pb), sin la parte que ya explica el factor global, estandarizada.
+ * Así los dos factores quedan sin correlación entre sí, como en la simulación.
+ */
+export function factores(retSpx, deltaRiesgoPais) {
+  const zG = estandarizar(retSpx)
+  const zA = estandarizar(residuos(deltaRiesgoPais.map((d) => -d), zG))
+  return { zA, zG }
+}
+
+/** Peor variación acumulada en `ventana` meses seguidos, a partir de retornos logarítmicos. */
+export function peorVentana(rets, ventana) {
+  let peor = Infinity
+  for (let i = 0; i + ventana <= rets.length; i++) {
+    let s = 0
+    for (let j = i; j < i + ventana; j++) s += rets[j]
+    if (s < peor) peor = s
+  }
+  return Number.isFinite(peor) ? Math.expm1(peor) : NaN
+}
+
+/**
+ * Parámetros de un rubro en el lenguaje del modelo de Lámpara:
+ * vol anual, rendimiento anual histórico, sensibilidad a cada factor y peores caídas.
+ * Las sensibilidades son correlaciones con factores que no se correlacionan entre sí, así que
+ * betaAr² + betaGlobal² ≤ 1 y el resto es el componente propio del rubro.
+ */
+export function calibrarRubro(rets, { zA, zG }) {
+  const m = media(rets)
+  const s = desvio(rets)
+  const vol = s * Math.sqrt(12)
+  return {
+    meses: rets.length,
+    vol,
+    ret: Math.exp(m * 12 + (vol * vol) / 2) - 1,
+    betaAr: correlacion(rets, zA),
+    betaGlobal: correlacion(rets, zG),
+    peorMes: peorVentana(rets, 1),
+    peor3Meses: peorVentana(rets, 3),
+    peor12Meses: peorVentana(rets, 12),
+  }
+}
+
+/** Variación entre dos meses de una serie (null si falta alguno). */
+export function variacion(serie, desde, hasta) {
+  return serie.has(desde) && serie.has(hasta) ? serie.get(hasta) / serie.get(desde) - 1 : null
+}
+
+/**
+ * Precio aproximado de un bono soberano en dólares a partir de la tasa de EE.UU. y el riesgo país:
+ * cada mes cobra el rendimiento total (tasa + spread) / 12 y pierde duración × la suba de la tasa total.
+ * Es una aproximación de libro, no el precio de AL30 o GD30.
+ */
+export function indiceSoberano(meses, tasaEEUU, riesgoPais, duracion = 5) {
+  const out = new Map()
+  let nivel = 100
+  meses.forEach((m, i) => {
+    if (i > 0) {
+      const ant = meses[i - 1]
+      const yAnt = tasaEEUU.get(ant) / 100 + riesgoPais.get(ant) / 10000
+      const y = tasaEEUU.get(m) / 100 + riesgoPais.get(m) / 10000
+      nivel *= Math.max(0.01, 1 + yAnt / 12 - duracion * (y - yAnt))
+    }
+    out.set(m, nivel)
+  })
+  return out
+}
