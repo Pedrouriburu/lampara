@@ -160,20 +160,27 @@ export function variacion(serie, desde, hasta) {
   return serie.has(desde) && serie.has(hasta) ? serie.get(hasta) / serie.get(desde) - 1 : null
 }
 
+/** Precio de un bono de `plazo` años con cupón anual `cupon` (por 100 de nominal) a la tasa `y`. */
+export function precioBono(y, cupon = 0.07, plazo = 8) {
+  let p = 0
+  for (let t = 1; t <= plazo; t++) p += (cupon * 100) / (1 + y) ** t
+  return p + 100 / (1 + y) ** plazo
+}
+
 /**
- * Precio aproximado de un bono soberano en dólares a partir de la tasa de EE.UU. y el riesgo país:
- * cada mes cobra el rendimiento total (tasa + spread) / 12 y pierde duración × la suba de la tasa total.
- * Es una aproximación de libro, no el precio de AL30 o GD30.
+ * Índice aproximado de un bono soberano en dólares a partir de la tasa de EE.UU. y el riesgo país:
+ * cada mes se valúa un bono de plazo fijo a la tasa total (tasa + spread) y se suma el cupón del mes.
+ * Al valuar el bono entero, una suba fuerte del riesgo país pega menos que con la duración sola,
+ * como pasa con los precios reales. Es una aproximación de libro, no el precio de AL30 o GD30.
  */
-export function indiceSoberano(meses, tasaEEUU, riesgoPais, duracion = 5) {
+export function indiceSoberano(meses, tasaEEUU, riesgoPais, { cupon = 0.07, plazo = 8 } = {}) {
   const out = new Map()
+  const y = (m) => tasaEEUU.get(m) / 100 + riesgoPais.get(m) / 10000
   let nivel = 100
   meses.forEach((m, i) => {
     if (i > 0) {
-      const ant = meses[i - 1]
-      const yAnt = tasaEEUU.get(ant) / 100 + riesgoPais.get(ant) / 10000
-      const y = tasaEEUU.get(m) / 100 + riesgoPais.get(m) / 10000
-      nivel *= Math.max(0.01, 1 + yAnt / 12 - duracion * (y - yAnt))
+      const antes = precioBono(y(meses[i - 1]), cupon, plazo)
+      nivel *= (precioBono(y(m), cupon, plazo) + (cupon * 100) / 12) / antes
     }
     out.set(m, nivel)
   })

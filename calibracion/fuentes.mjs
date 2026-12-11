@@ -92,13 +92,15 @@ export async function badlar(desde = '2010-01-01') {
     base = 'https://api.bcra.gob.ar/estadisticas/v3.0/monetarias'
     lista = await traer(base)
   }
-  const vars = lista?.results ?? []
-  const v = vars.find((x) => /badlar/i.test(x.descripcion ?? '') && /privad/i.test(x.descripcion ?? '') && /%|n\.?a\.?|anual/i.test(x.descripcion ?? ''))
-  if (!v) throw new Error('no se encontró la variable BADLAR')
+  const vars = Array.isArray(lista) ? lista : (lista?.results ?? lista?.data ?? [])
+  const texto = (x) => String(x?.descripcion ?? x?.nombre ?? x?.description ?? '')
+  const conBadlar = vars.filter((x) => /badlar/i.test(texto(x)))
+  const v = conBadlar.find((x) => /privad/i.test(texto(x)) && !/d[oó]lar|usd/i.test(texto(x))) ?? conBadlar[0]
+  if (!v) throw new Error(`no se encontró la variable BADLAR entre ${vars.length} (campos: ${Object.keys(vars[0] ?? lista ?? {}).join(', ')})`)
   const hoy = new Date().toISOString().slice(0, 10)
   const out = []
   for (let offset = 0; offset < 20000; offset += 3000) {
-    const j = await traer(`${base}/${v.idVariable}?desde=${desde}&hasta=${hoy}&limit=3000&offset=${offset}`)
+    const j = await traer(`${base}/${v.idVariable ?? v.id}?desde=${desde}&hasta=${hoy}&limit=3000&offset=${offset}`)
     const filas = (j?.results ?? []).flatMap((x) => (Array.isArray(x.detalle) ? x.detalle : [x]))
     out.push(...filas.map((x) => ({ fecha: String(x.fecha), valor: num(x.valor) })))
     if (filas.length < 3000) break
@@ -112,7 +114,7 @@ export async function descargarTodo() {
     riesgoPais: { fuente: 'argentinadatos.com', fn: () => riesgoPais() },
     ccl: { fuente: 'argentinadatos.com', fn: () => dolar('contadoconliqui') },
     mervalPesos: { fuente: 'Yahoo Finance (^MERV)', fn: () => yahoo('^MERV') },
-    spy: { fuente: 'Yahoo Finance (SPY)', fn: () => yahoo('SPY') },
+    spy: { fuente: 'Yahoo Finance (SPY)', fn: () => yahoo('SPY', '1995-01-01') },
     argt: { fuente: 'Yahoo Finance (ARGT)', fn: () => yahoo('ARGT') },
     tasaEEUU: { fuente: 'FRED (DGS10)', fn: () => fred('DGS10') },
     spxRespaldo: { fuente: 'FRED (SP500)', fn: () => fred('SP500') },

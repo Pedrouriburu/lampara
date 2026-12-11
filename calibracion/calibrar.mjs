@@ -8,7 +8,8 @@
 //   node calibracion/calibrar.mjs                          descarga y calcula
 //   node calibracion/calibrar.mjs --guardar-crudos x.json  además guarda lo descargado
 //   node calibracion/calibrar.mjs --datos x.json           calcula con datos ya descargados, sin red
-// Variables opcionales: DESDE (AAAA-MM, por defecto 2016-01), DURACION (duración de los soberanos, 5).
+// Variables opcionales: DESDE (AAAA-MM, por defecto 2016-01), PLAZO (años del bono soberano modelo, 8)
+// y CUPON (cupón anual del bono modelo, 0.07).
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +30,7 @@ export const EPISODIOS = {
 const mesActual = () => new Date().toISOString().slice(0, 7)
 
 /** Hace todas las cuentas con los datos ya descargados. No toca la red ni el disco. */
-export function calcular(datos, { desde = '2016-01', hasta = mesActual(), duracion = 5 } = {}) {
+export function calcular(datos, { desde = '2016-01', hasta = mesActual(), plazo = 8, cupon = 0.07 } = {}) {
   const avisos = []
   const m = Object.fromEntries(Object.entries(datos).filter(([k]) => k !== 'adrs').map(([k, v]) => [k, cierresMensuales(v)]))
   const spx = m.spy?.size ? m.spy : m.spxRespaldo
@@ -50,7 +51,7 @@ export function calcular(datos, { desde = '2016-01', hasta = mesActual(), duraci
   const series = { cedears: spx, merval }
   const meses = mesesComunes([spx, m.riesgoPais, merval, m.tasaEEUU], desde, hasta)
   if (meses.length < 36) return { ok: false, avisos: [...avisos, `Hay solo ${meses.length} meses en común; hacen falta al menos 36.`] }
-  series.soberanos = indiceSoberano(meses, m.tasaEEUU, m.riesgoPais, duracion)
+  series.soberanos = indiceSoberano(meses, m.tasaEEUU, m.riesgoPais, { cupon, plazo })
   if (m.badlar?.size && m.ccl?.size && meses.every((x) => m.badlar.has(x) && m.ccl.has(x))) {
     // Pesos a plazo fijo medidos en dólares: cobran BADLAR y se convierten al contado con liquidación.
     const pesos = new Map()
@@ -88,7 +89,7 @@ export function calcular(datos, { desde = '2016-01', hasta = mesActual(), duraci
     return { id: e.id, nombre: e.nombre, meses: a && b ? [a, b] : null, supuesto: e.shocks, medido, riesgoPais: rp }
   })
 
-  return { ok: true, avisos, ventana: { desde: meses[0], hasta: meses.at(-1), meses: meses.length }, duracionSoberanos: duracion, rubros, episodios }
+  return { ok: true, avisos, ventana: { desde: meses[0], hasta: meses.at(-1), meses: meses.length }, bonoSoberano: { cupon, plazo }, rubros, episodios }
 }
 
 const pct = (x) => (x == null || !Number.isFinite(x) ? '–' : (x * 100).toFixed(1).replace('.', ',') + '%')
@@ -116,7 +117,7 @@ export function resumen(res, estado = {}) {
     const c = res.rubros.merval.controlArgt
     l.push('', `Control con el ETF ARGT en dólares: volatilidad ${pct(c.vol)}, sens. Argentina ${dos(c.betaAr)}, sens. global ${dos(c.betaGlobal)}.`)
   }
-  l.push('', `Soberanos: índice aproximado con la tasa a 10 años de EE.UU. más el riesgo país y duración ${res.duracionSoberanos}; no es el precio de AL30 ni GD30.`, '')
+  l.push('', `Soberanos: bono modelo de ${res.bonoSoberano.plazo} años y cupón ${pct(res.bonoSoberano.cupon)} valuado a la tasa a 10 años de EE.UU. más el riesgo país; no es el precio de AL30 ni GD30.`, '')
   l.push('## Episodios históricos', '', '| Episodio | Meses | Merval: supuesto → datos | CEDEARs: supuesto → datos | Riesgo país |', '|---|---|---|---|---|')
   for (const e of res.episodios) {
     const rp = e.riesgoPais ? `${Math.round(e.riesgoPais.desde)} → ${Math.round(e.riesgoPais.hasta)} pb` : '–'
@@ -136,7 +137,7 @@ async function principal() {
     ;({ datos, estado } = await descargarTodo())
     if (valor('--guardar-crudos')) writeFileSync(valor('--guardar-crudos'), JSON.stringify({ descargado: new Date().toISOString(), estado, datos }))
   }
-  const res = calcular(datos, { desde: process.env.DESDE || '2016-01', duracion: Number(process.env.DURACION) || 5 })
+  const res = calcular(datos, { desde: process.env.DESDE || '2016-01', plazo: Number(process.env.PLAZO) || 8, cupon: Number(process.env.CUPON) || 0.07 })
   const salida = { generado: new Date().toISOString(), fuentes: estado, ...res }
   writeFileSync(new URL('./resultado.json', import.meta.url), JSON.stringify(salida, null, 2) + '\n')
   const md = resumen(res, estado)

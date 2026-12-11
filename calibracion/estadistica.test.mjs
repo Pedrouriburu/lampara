@@ -9,6 +9,7 @@ import {
   dividir,
   factores,
   indiceSoberano,
+  precioBono,
   mesesComunes,
   peorVentana,
   retornosLog,
@@ -127,17 +128,21 @@ describe('calibración: parámetros', () => {
     expect(peorVentana(rets, 5)).toBeNaN()
   })
 
-  it('el índice de soberanos cae cuando sube el riesgo país', () => {
+  it('el índice de soberanos cae cuando sube el riesgo país, con convexidad', () => {
+    expect(precioBono(0.07, 0.07, 8)).toBeCloseTo(100, 10)
     const meses = ['a', 'b', 'c']
     const tasa = new Map(meses.map((m) => [m, 4]))
     const rp = new Map([
-      ['a', 700],
-      ['b', 700],
-      ['c', 1700],
+      ['a', 300],
+      ['b', 300],
+      ['c', 2300],
     ])
-    const s = indiceSoberano(meses, tasa, rp, 5)
-    expect(s.get('b')).toBeCloseTo(100 * (1 + 0.11 / 12), 10)
-    // Mil puntos más de riesgo país con duración 5: cerca de −50% más el cupón del mes.
-    expect(s.get('c') / s.get('b') - 1).toBeCloseTo(0.11 / 12 - 0.5, 10)
+    const s = indiceSoberano(meses, tasa, rp)
+    // Sin cambios de tasa, el bono a la par rinde el cupón del mes.
+    expect(s.get('b')).toBeCloseTo(100 * (1 + 0.07 / 12), 10)
+    // Dos mil puntos más de riesgo país: cae ~62%, fuerte pero lejos del −100% que da duración × suba.
+    const caida = s.get('c') / s.get('b') - 1
+    expect(caida).toBeLessThan(-0.5)
+    expect(caida).toBeGreaterThan(-0.7)
   })
 })
