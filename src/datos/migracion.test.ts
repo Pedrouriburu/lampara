@@ -137,11 +137,68 @@ describe('migración de Supabase', () => {
     expect(e.rows.map((x) => x.panorama)).toEqual(['Reemplazada'])
   })
 
-  it('al borrar un usuario se borran su cartera, sus selecciones y sus corridas', async () => {
+  // Esta prueba existe por un error real: las tablas de Inviu quedaron con las
+  // políticas de RLS bien puestas pero sin el GRANT para `authenticated`, así que la
+  // app recibía "permission denied" y no guardaba nada. Las políticas no alcanzan:
+  // hay que comprobar que el rol de la app puede efectivamente leer y escribir.
+  it('un usuario sube sus tenencias y movimientos de Inviu y los recupera', async () => {
+    await como('authenticated', ANA)
+    const imp = await db.query<{ id: string; user_id: string }>(
+      `insert into public.importaciones (tipo, archivo, cuenta, fecha, tc_mep, tc_ccl, filas)
+       values ('tenencias', 'Portfolio.xlsx', '123456', '2026-11-27', 1480, 1520, 2) returning id, user_id`,
+    )
+    expect(imp.rows[0].user_id).toBe(ANA)
+    const impId = imp.rows[0].id
+    await db.query(
+      `insert into public.tenencias (fecha, ticker, importacion_id, nombre, clase, cantidad, precio, monto_ars)
+       values ('2026-11-27', 'PAMP', $1, 'Pampa Energía', 'Acciones', 10, 4500, 45000)`,
+      [impId],
+    )
+    await db.query(
+      `insert into public.movimientos (comprobante, seccion, ticker, importacion_id, liquidacion, operacion, neto)
+       values ('987654', 'instrumentos', 'PAMP', $1, '2026-11-26', 'CPRA', -45000)`,
+      [impId],
+    )
+
+    // Resubir el mismo día reemplaza la foto en vez de duplicarla.
+    await db.query(`delete from public.tenencias where fecha = '2026-11-27'`)
+    await db.query(
+      `insert into public.tenencias (fecha, ticker, nombre, clase, cantidad, precio, monto_ars)
+       values ('2026-11-27', 'PAMP', 'Pampa Energía', 'Acciones', 12, 4500, 54000)`,
+    )
+    const t = await db.query<{ ticker: string; monto_ars: string; user_id: string }>('select * from public.tenencias')
+    expect(t.rows).toHaveLength(1)
+    expect([t.rows[0].ticker, +t.rows[0].monto_ars, t.rows[0].user_id]).toEqual(['PAMP', 54000, ANA])
+    expect((await db.query('select * from public.movimientos')).rows).toHaveLength(1)
+    expect((await db.query('select * from public.importaciones')).rows).toHaveLength(1)
+  })
+
+  it('nadie más ve ni toca las tenencias de otro, y sin cuenta no se entra', async () => {
+    await como('authenticated', BETO)
+    for (const tabla of ['importaciones', 'tenencias', 'movimientos']) {
+      expect((await db.query(`select * from public.${tabla}`)).rows).toHaveLength(0)
+      expect((await db.query(`delete from public.${tabla}`)).affectedRows).toBe(0)
+    }
+    expect((await db.query(`update public.tenencias set cantidad = 1`)).affectedRows).toBe(0)
+    await expect(
+      db.query(`insert into public.tenencias (user_id, fecha, ticker) values ('${ANA}', '2026-11-27', 'GGAL')`),
+    ).rejects.toThrow()
+
+    await como('anon')
+    for (const tabla of ['importaciones', 'tenencias', 'movimientos']) {
+      await expect(db.query(`select * from public.${tabla}`)).rejects.toThrow()
+    }
+
+    // Lo de Ana quedó intacto.
+    await como('authenticated', ANA)
+    expect((await db.query('select * from public.tenencias')).rows).toHaveLength(1)
+  })
+
+  it('al borrar un usuario se borra todo lo suyo', async () => {
     await db.exec('reset role')
     await db.exec(`delete from auth.users where id = '${ANA}'`)
-    expect((await db.query('select * from public.carteras')).rows).toHaveLength(0)
-    expect((await db.query('select * from public.selecciones')).rows).toHaveLength(0)
-    expect((await db.query('select * from public.corridas')).rows).toHaveLength(0)
+    for (const tabla of ['carteras', 'selecciones', 'corridas', 'importaciones', 'tenencias', 'movimientos']) {
+      expect((await db.query(`select * from public.${tabla}`)).rows).toHaveLength(0)
+    }
   })
 })

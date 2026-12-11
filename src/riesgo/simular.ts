@@ -21,6 +21,9 @@ export function correlacion(a: Rubro, b: Rubro): number {
 /** Peso del componente propio: √(1 − beta_ar² − beta_global²). */
 export const pesoPropio = (r: Rubro) => Math.sqrt(Math.max(0, 1 - r.betaAr * r.betaAr - r.betaGlobal * r.betaGlobal))
 
+/** Pérdida mínima que cuenta como pérdida en «Chance de perder» (0,5%). */
+export const UMBRAL_PERDIDA = 0.005
+
 /** Probabilidad mensual de crisis a partir de la anual. */
 export const probMensual = (pAnual: number) => 1 - Math.pow(1 - pAnual, 1 / 12)
 
@@ -103,8 +106,13 @@ export function simular(montos: Partial<Montos>, rubros: readonly Rubro[], opcio
   // El CVaR se define como la suma de las contribuciones: así la descomposición cierra exacta.
   const cvar95 = contribuciones.reduce((s, c) => s + c.monto, 0)
 
+  // Una pérdida de centavos no es una pérdida: se cuenta desde el 0,5% para abajo.
   let perdida = 0
-  for (let k = 0; k < caminos; k++) if (porMes[meses][k] < total0) perdida++
+  let perdida5 = 0
+  for (let k = 0; k < caminos; k++) {
+    if (porMes[meses][k] < total0 * (1 - UMBRAL_PERDIDA)) perdida++
+    if (porMes[meses][k] < total0 * 0.95) perdida5++
+  }
   const ddOrd = Float64Array.from(caidaMax).sort()
 
   return {
@@ -120,6 +128,7 @@ export function simular(montos: Partial<Montos>, rubros: readonly Rubro[], opcio
     p5: cuantil(finalOrd, 0.05),
     p95: cuantil(finalOrd, 0.95),
     probPerdida: perdida / caminos,
+    probPerdida5: perdida5 / caminos,
     caidaTipica: cuantil(ddOrd, 0.5),
     fraccionConCrisis: caminosConCrisis / caminos,
   }

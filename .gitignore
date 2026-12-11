@@ -26,3 +26,7 @@ Thumbs.db
 # Supabase local
 supabase/.temp
 supabase/.branches
+
+# Salidas de la calibración (quedan como artefacto en GitHub Actions)
+calibracion/resultado.json
+calibracion/crudos.json
