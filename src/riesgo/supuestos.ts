@@ -1,17 +1,22 @@
 // Supuestos iniciales del modelo. Son aproximaciones ilustrativas, no pronósticos.
 // La misma tabla se carga en Supabase (`supuestos_rubros`) y se puede editar en la app.
+//
+// Volatilidad y sensibilidades (vol, betaAr, betaGlobal) de pesos, soberanos, Merval y CEDEARs:
+// medidas con precios mensuales en dólares de 2016-01 a 2026-11 (calibracion/calibrar.mjs,
+// corrida del 11/12/2026). Los rendimientos (ret) y los golpes de crisis siguen siendo los
+// supuestos de antes. Dólares, ONs y CER no se midieron.
 import type { EscenarioHistorico, Montos, Rubro, RubroId } from './tipos'
 
 export const RUBRO_IDS: RubroId[] = ['pesos', 'mep', 'soberanos', 'ons', 'cer', 'merval', 'cedears']
 
 export const RUBROS_BASE: readonly Rubro[] = [
-  { id: 'pesos', nombre: 'Pesos (plazo fijo / caución)', corto: 'Pesos', ret: 0.04, vol: 0.28, betaAr: 0.6, betaGlobal: 0.1, golpeCrisis: -0.45 },
+  { id: 'pesos', nombre: 'Pesos (plazo fijo / caución)', corto: 'Pesos', ret: 0.04, vol: 0.3, betaAr: 0.34, betaGlobal: 0.04, golpeCrisis: -0.45 },
   { id: 'mep', nombre: 'Dólar MEP / billete', corto: 'Dólares', ret: 0.0, vol: 0.01, betaAr: 0.0, betaGlobal: 0.0, golpeCrisis: 0.0 },
-  { id: 'soberanos', nombre: 'Bonos soberanos en USD (AL30, GD30)', corto: 'Soberanos', ret: 0.11, vol: 0.24, betaAr: 0.85, betaGlobal: 0.2, golpeCrisis: -0.45 },
+  { id: 'soberanos', nombre: 'Bonos soberanos en USD (AL30, GD30)', corto: 'Soberanos', ret: 0.11, vol: 0.44, betaAr: 0.9, betaGlobal: 0.4, golpeCrisis: -0.45 },
   { id: 'ons', nombre: 'Obligaciones negociables en USD', corto: 'ONs', ret: 0.07, vol: 0.09, betaAr: 0.6, betaGlobal: 0.3, golpeCrisis: -0.15 },
   { id: 'cer', nombre: 'Bonos CER (pesos ajustados)', corto: 'Bonos CER', ret: 0.06, vol: 0.22, betaAr: 0.7, betaGlobal: 0.1, golpeCrisis: -0.4 },
-  { id: 'merval', nombre: 'Acciones argentinas (Merval)', corto: 'Merval', ret: 0.12, vol: 0.42, betaAr: 0.8, betaGlobal: 0.3, golpeCrisis: -0.5 },
-  { id: 'cedears', nombre: 'CEDEARs (S&P 500)', corto: 'CEDEARs', ret: 0.08, vol: 0.17, betaAr: 0.1, betaGlobal: 0.95, golpeCrisis: -0.05 },
+  { id: 'merval', nombre: 'Acciones argentinas (Merval)', corto: 'Merval', ret: 0.12, vol: 0.54, betaAr: 0.65, betaGlobal: 0.31, golpeCrisis: -0.5 },
+  { id: 'cedears', nombre: 'CEDEARs (S&P 500)', corto: 'CEDEARs', ret: 0.08, vol: 0.15, betaAr: 0.0, betaGlobal: 1.0, golpeCrisis: -0.05 },
 ]
 
 export const copiaRubros = (): Rubro[] => RUBROS_BASE.map((r) => ({ ...r }))

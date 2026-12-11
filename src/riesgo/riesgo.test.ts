@@ -131,7 +131,8 @@ describe('stress tests', () => {
 
   it('escenario por factores: shock = vol · (beta_ar · sA + beta_global · sG), acotado', () => {
     const s = shocksPorFactores(RUBROS_BASE, -2, 0)
-    expect(s.merval).toBeCloseTo(0.42 * 0.8 * -2, 12)
+    const merval = RUBROS_BASE.find((r) => r.id === 'merval')!
+    expect(s.merval).toBeCloseTo(merval.vol * merval.betaAr * -2, 12)
     expect(s.mep).toBeCloseTo(0, 12)
     const extremo = shocksPorFactores([{ ...RUBROS_BASE[5], vol: 5 }], -3, -3)
     expect(extremo.merval).toBe(-0.95)
@@ -141,8 +142,11 @@ describe('stress tests', () => {
 
   it('una noticia suma su ajuste por rubro al shock de los factores', () => {
     const s = shocksNoticia(RUBROS_BASE, { factorAR: -0.4, factorGlobal: 0, ajustes: { pesos: -0.04 } })
-    expect(s.pesos).toBeCloseTo(0.28 * 0.6 * -0.4 - 0.04, 12)
-    expect(s.cedears).toBeCloseTo(0.17 * 0.1 * -0.4, 12)
+    const rubro = (id: string) => RUBROS_BASE.find((r) => r.id === id)!
+    expect(s.pesos).toBeCloseTo(rubro('pesos').vol * rubro('pesos').betaAr * -0.4 - 0.04, 12)
+    expect(s.cedears).toBeCloseTo(rubro('cedears').vol * rubro('cedears').betaAr * -0.4, 12)
+    expect(s.merval).toBeCloseTo(rubro('merval').vol * rubro('merval').betaAr * -0.4, 12)
+    expect(s.merval).toBeLessThan(0)
     // Datos rotos no rompen el cálculo.
     expect(shocksNoticia(RUBROS_BASE, { factorAR: 'x', ajustes: null }).merval).toBeCloseTo(0, 12)
   })
