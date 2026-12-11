@@ -144,7 +144,8 @@ describe('stress tests', () => {
 
   it('escenario por factores: shock = exp(vol · (beta_ar · sA + beta_global · sG)) − 1, acotado', () => {
     const s = shocksPorFactores(RUBROS_BASE, -2, 0)
-    expect(s.merval).toBeCloseTo(Math.exp(0.42 * 0.8 * -2) - 1, 12)
+    const merval = RUBROS_BASE.find((r) => r.id === 'merval')!
+    expect(s.merval).toBeCloseTo(Math.expm1(merval.vol * merval.betaAr * -2), 12)
     expect(s.mep).toBeCloseTo(0, 12)
     const extremo = shocksPorFactores([{ ...RUBROS_BASE[5], vol: 5 }], -3, -3)
     expect(extremo.merval).toBe(-0.95)
@@ -156,7 +157,7 @@ describe('stress tests', () => {
     // Los dos factores en −3 a la vez: crisis local y global juntas. Ningún rubro llega al −95%.
     const s = shocksPorFactores(RUBROS_BASE, -3, -3)
     for (const r of RUBROS_BASE) expect(s[r.id]).toBeGreaterThan(SHOCK_MIN)
-    // Solo el factor argentino en −3: el Merval cae ~63%, cerca de 2001 (−60%), y no −100% como la versión lineal.
+    // Solo el factor argentino en −3: el Merval cae ~65%, cerca de 2001 (−60%), y no −100% como la versión lineal.
     const local = shocksPorFactores(RUBROS_BASE, -3, 0)
     expect(local.merval).toBeGreaterThan(-0.7)
     expect(local.merval).toBeLessThan(-0.55)
@@ -164,8 +165,11 @@ describe('stress tests', () => {
 
   it('una noticia suma su ajuste por rubro al shock de los factores', () => {
     const s = shocksNoticia(RUBROS_BASE, { factorAR: -0.4, factorGlobal: 0, ajustes: { pesos: -0.04 } })
-    expect(s.pesos).toBeCloseTo(Math.expm1(0.28 * 0.6 * -0.4) - 0.04, 12)
-    expect(s.cedears).toBeCloseTo(Math.expm1(0.17 * 0.1 * -0.4), 12)
+    const rubro = (id: string) => RUBROS_BASE.find((r) => r.id === id)!
+    expect(s.pesos).toBeCloseTo(Math.expm1(rubro('pesos').vol * rubro('pesos').betaAr * -0.4) - 0.04, 12)
+    expect(s.cedears).toBeCloseTo(Math.expm1(rubro('cedears').vol * rubro('cedears').betaAr * -0.4), 12)
+    expect(s.merval).toBeCloseTo(Math.expm1(rubro('merval').vol * rubro('merval').betaAr * -0.4), 12)
+    expect(s.merval).toBeLessThan(0)
     // Datos rotos no rompen el cálculo.
     expect(shocksNoticia(RUBROS_BASE, { factorAR: 'x', ajustes: null }).merval).toBeCloseTo(0, 12)
   })

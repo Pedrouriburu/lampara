@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { RUBROS_BASE } from '../src/riesgo/supuestos.ts'
 import { calcular, resumen } from './calibrar.mjs'
 
 // Diez años de datos inventados, con un Merval que depende del riesgo país y del mundo.
@@ -30,7 +31,7 @@ describe('calibración completa', () => {
     const r = calcular(datosDePrueba(), { desde: '2016-01', hasta: '2030-01' })
     expect(r.ok).toBe(true)
     expect(Object.keys(r.rubros).sort()).toEqual(['cedears', 'merval', 'soberanos'])
-    expect(r.rubros.merval.actual.vol).toBe(0.42)
+    expect(r.rubros.merval.actual.vol).toBe(RUBROS_BASE.find((x) => x.id === 'merval').vol)
     expect(r.rubros.merval.betaAr).toBeGreaterThan(0.8)
     expect(r.avisos.join(' ')).toMatch(/BADLAR/)
     expect(resumen(r)).toContain('| merval |')
