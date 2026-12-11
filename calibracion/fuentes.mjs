@@ -2,7 +2,8 @@
 // Si una falla, la calibración sigue con las demás y lo anota en el resultado.
 //
 // - argentinadatos.com: riesgo país y dólar contado con liquidación (API comunitaria, sin clave).
-// - Yahoo Finance: Merval en pesos, SPY y ARGT, precios mensuales (API pública no oficial).
+// - Yahoo Finance: acciones argentinas en Nueva York (ADR), Merval en pesos, SPY y ARGT, precios mensuales
+//   (API pública no oficial).
 // - FRED (Reserva Federal de St. Louis): tasa del bono del Tesoro a 10 años (CSV oficial).
 // - BCRA: tasa BADLAR de bancos privados (API oficial de estadísticas).
 
@@ -60,10 +61,37 @@ export async function fred(serie) {
     .map(([fecha, valor]) => ({ fecha, valor: num(valor) }))
 }
 
+/**
+ * Acciones argentinas que cotizan en Nueva York (ADR), en dólares. Son las grandes del Merval:
+ * su canasta mide el Merval en dólares sin depender del tipo de cambio ni de la serie del índice.
+ */
+export const ADRS = ['GGAL', 'YPF', 'PAM', 'BMA', 'BBAR', 'SUPV', 'TGS', 'CEPU', 'EDN', 'LOMA', 'CRESY', 'IRS', 'TEO']
+
+export async function adrs(desde = '1999-01-01') {
+  const out = {}
+  const fallas = []
+  for (const s of ADRS) {
+    try {
+      out[s] = await yahoo(s, desde)
+    } catch (e) {
+      fallas.push(`${s}: ${e?.message || e}`)
+    }
+  }
+  if (!Object.keys(out).length) throw new Error('ningún ADR respondió. ' + fallas.join('; '))
+  return out
+}
+
 /** Tasa BADLAR de bancos privados, en % nominal anual. Busca la variable por su nombre. */
 export async function badlar(desde = '2010-01-01') {
-  const base = 'https://api.bcra.gob.ar/estadisticas/v3.0/monetarias'
-  const lista = await traer(base)
+  // La versión 3.0 de la API del BCRA dejó de responder (HTTP 410); se prueba la 4.0 primero.
+  let base = 'https://api.bcra.gob.ar/estadisticas/v4.0/monetarias'
+  let lista
+  try {
+    lista = await traer(base)
+  } catch {
+    base = 'https://api.bcra.gob.ar/estadisticas/v3.0/monetarias'
+    lista = await traer(base)
+  }
   const vars = lista?.results ?? []
   const v = vars.find((x) => /badlar/i.test(x.descripcion ?? '') && /privad/i.test(x.descripcion ?? '') && /%|n\.?a\.?|anual/i.test(x.descripcion ?? ''))
   if (!v) throw new Error('no se encontró la variable BADLAR')
@@ -89,13 +117,23 @@ export async function descargarTodo() {
     tasaEEUU: { fuente: 'FRED (DGS10)', fn: () => fred('DGS10') },
     spxRespaldo: { fuente: 'FRED (SP500)', fn: () => fred('SP500') },
     badlar: { fuente: 'BCRA (BADLAR privados)', fn: () => badlar() },
+    adrs: { fuente: 'Yahoo Finance (ADR argentinos)', fn: () => adrs() },
   }
   const datos = {}
   const estado = {}
   await Promise.all(
     Object.entries(pedidos).map(async ([clave, p]) => {
       try {
-        const puntos = (await p.fn()).filter((x) => x.fecha && Number.isFinite(x.valor))
+        const crudo = await p.fn()
+        const limpiar = (l) => l.filter((x) => x.fecha && Number.isFinite(x.valor))
+        if (!Array.isArray(crudo)) {
+          // Varias series juntas (los ADR): se guardan por símbolo.
+          datos[clave] = Object.fromEntries(Object.entries(crudo).map(([k, v]) => [k, limpiar(v)]))
+          const todas = Object.values(datos[clave]).flat().map((x) => x.fecha).sort()
+          estado[clave] = { fuente: p.fuente, ok: true, puntos: todas.length, series: Object.keys(crudo).length, desde: todas[0], hasta: todas.at(-1) }
+          return
+        }
+        const puntos = limpiar(crudo)
         if (!puntos.length) throw new Error('vino vacía')
         datos[clave] = puntos
         estado[clave] = { fuente: p.fuente, ok: true, puntos: puntos.length, desde: puntos.map((x) => x.fecha).sort()[0], hasta: puntos.map((x) => x.fecha).sort().at(-1) }

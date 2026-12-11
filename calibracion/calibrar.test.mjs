@@ -36,6 +36,17 @@ describe('calibración completa', () => {
     expect(resumen(r)).toContain('| merval |')
   })
 
+  it('con ADR usa la canasta como Merval en dólares', () => {
+    const d = datosDePrueba()
+    const base = d.mervalPesos.map((x, i) => ({ fecha: x.fecha, valor: x.valor / d.ccl[i].valor }))
+    d.adrs = Object.fromEntries(['A', 'B', 'C', 'D'].map((t, k) => [t, base.map((x) => ({ fecha: x.fecha, valor: x.valor * (1 + k) }))]))
+    const r = calcular(d, { desde: '2016-01', hasta: '2030-01' })
+    expect(r.avisos.join(' ')).toMatch(/canasta/)
+    // Los cuatro ADR se mueven igual que el Merval en dólares: mismos parámetros.
+    const sinAdr = calcular(datosDePrueba(), { desde: '2016-01', hasta: '2030-01' })
+    expect(r.rubros.merval.vol).toBeCloseTo(sinAdr.rubros.merval.vol, 10)
+  })
+
   it('si falta una serie clave lo dice y no inventa números', () => {
     const d = datosDePrueba()
     delete d.riesgoPais

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   calibrarRubro,
+  canasta,
   cierresMensuales,
   correlacion,
   desvio,
@@ -47,6 +48,25 @@ describe('calibración: series mensuales', () => {
     expect(mesesComunes([merval, ccl], '2024-01', '2024-03')).toEqual(['2024-02'])
     expect(variacion(merval, '2024-01', '2024-03')).toBeCloseTo(0.5, 12)
     expect(variacion(merval, '2023-12', '2024-03')).toBeNull()
+  })
+
+  it('la canasta promedia las variaciones de las series con dato', () => {
+    const a = new Map([
+      ['1', 100],
+      ['2', 110],
+      ['3', 121],
+    ])
+    const b = new Map([
+      ['1', 50],
+      ['2', 45],
+    ])
+    const c = canasta([a, b], 2)
+    // Mes 2: (+10% − 10%) / 2 = 0. Mes 3 tiene una sola serie: no alcanza el mínimo y se corta.
+    expect([...c]).toEqual([
+      ['1', 100],
+      ['2', 100],
+    ])
+    expect([...canasta([a, b], 1)].at(-1)[1]).toBeCloseTo(110, 10)
   })
 
   it('retornos y diferencias entre meses seguidos', () => {

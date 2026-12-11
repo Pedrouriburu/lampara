@@ -20,6 +20,31 @@ export function dividir(a, b) {
   return out
 }
 
+/**
+ * Índice de igual peso a partir de varias series de precios: cada mes promedia la variación de
+ * las que tienen dato ese mes y el anterior. Arranca en 100 cuando hay al menos `minimo` series.
+ */
+export function canasta(series, minimo = 4) {
+  const meses = [...new Set(series.flatMap((s) => [...s.keys()]))].sort()
+  const out = new Map()
+  let nivel = null
+  for (let i = 1; i < meses.length; i++) {
+    const [ant, mes] = [meses[i - 1], meses[i]]
+    const vars = series.filter((s) => s.has(ant) && s.has(mes)).map((s) => s.get(mes) / s.get(ant) - 1)
+    if (vars.length < minimo) {
+      if (nivel != null) break
+      continue
+    }
+    if (nivel == null) {
+      nivel = 100
+      out.set(ant, nivel)
+    }
+    nivel *= 1 + media(vars)
+    out.set(mes, nivel)
+  }
+  return out
+}
+
 /** Meses presentes en todas las series, en orden, desde `desde` y antes de `hasta` (sin incluirlo). */
 export function mesesComunes(series, desde = '0000-00', hasta = '9999-99') {
   const [primera, ...resto] = series

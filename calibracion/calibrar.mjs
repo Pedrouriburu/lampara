@@ -13,7 +13,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ESCENARIOS_HISTORICOS, RUBROS_BASE } from '../src/riesgo/supuestos.ts'
-import { calibrarRubro, cierresMensuales, diferencias, dividir, factores, indiceSoberano, mesesComunes, retornosLog, variacion } from './estadistica.mjs'
+import { calibrarRubro, canasta, cierresMensuales, diferencias, dividir, factores, indiceSoberano, mesesComunes, retornosLog, variacion } from './estadistica.mjs'
 import { descargarTodo } from './fuentes.mjs'
 
 /** Meses de inicio y fin de cada episodio histórico que la app usa como stress test. */
@@ -31,22 +31,27 @@ const mesActual = () => new Date().toISOString().slice(0, 7)
 /** Hace todas las cuentas con los datos ya descargados. No toca la red ni el disco. */
 export function calcular(datos, { desde = '2016-01', hasta = mesActual(), duracion = 5 } = {}) {
   const avisos = []
-  const m = Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, cierresMensuales(v)]))
+  const m = Object.fromEntries(Object.entries(datos).filter(([k]) => k !== 'adrs').map(([k, v]) => [k, cierresMensuales(v)]))
   const spx = m.spy?.size ? m.spy : m.spxRespaldo
   if (!m.spy?.size && m.spxRespaldo?.size) avisos.push('SPY no respondió: se usa el S&P 500 de FRED, sin dividendos.')
-  const faltan = ['riesgoPais', 'ccl', 'mervalPesos', 'tasaEEUU'].filter((k) => !m[k]?.size)
+
+  // Merval en dólares: canasta de ADR si alcanza; si no, el índice en pesos dividido por el CCL.
+  const adrs = canasta(Object.values(datos.adrs ?? {}).map(cierresMensuales))
+  const mervalCcl = m.mervalPesos?.size && m.ccl?.size ? dividir(m.mervalPesos, m.ccl) : new Map()
+  const merval = adrs.size >= mervalCcl.size ? adrs : mervalCcl
+  if (merval.size) avisos.push(merval === adrs ? 'Merval en dólares: canasta de igual peso de ADR argentinos.' : 'Merval en dólares: índice en pesos dividido por el contado con liquidación.')
+
+  const faltan = ['riesgoPais', 'tasaEEUU'].filter((k) => !m[k]?.size)
   if (!spx?.size) faltan.push('spy')
+  if (!merval.size) faltan.push('merval')
   if (faltan.length) return { ok: false, avisos: [...avisos, 'Faltan series para calibrar: ' + faltan.join(', ') + '.'] }
 
   // Series en dólares, mensuales.
-  const series = {
-    cedears: spx,
-    merval: dividir(m.mervalPesos, m.ccl),
-  }
-  const meses = mesesComunes([spx, m.riesgoPais, m.ccl, m.mervalPesos, m.tasaEEUU], desde, hasta)
+  const series = { cedears: spx, merval }
+  const meses = mesesComunes([spx, m.riesgoPais, merval, m.tasaEEUU], desde, hasta)
   if (meses.length < 36) return { ok: false, avisos: [...avisos, `Hay solo ${meses.length} meses en común; hacen falta al menos 36.`] }
   series.soberanos = indiceSoberano(meses, m.tasaEEUU, m.riesgoPais, duracion)
-  if (m.badlar?.size && meses.every((x) => m.badlar.has(x))) {
+  if (m.badlar?.size && m.ccl?.size && meses.every((x) => m.badlar.has(x) && m.ccl.has(x))) {
     // Pesos a plazo fijo medidos en dólares: cobran BADLAR y se convierten al contado con liquidación.
     const pesos = new Map()
     let nivel = 100
@@ -66,12 +71,12 @@ export function calcular(datos, { desde = '2016-01', hasta = mesActual(), duraci
 
   // Control cruzado del Merval en dólares con un ETF que cotiza en Nueva York.
   if (m.argt?.size) {
-    const mm = mesesComunes([series.merval, m.argt], desde, hasta)
+    const mm = mesesComunes([spx, m.riesgoPais, m.argt], desde, hasta)
     if (mm.length >= 36) rubros.merval.controlArgt = calibrarRubro(retornosLog(m.argt, mm), factores(retornosLog(spx, mm), diferencias(m.riesgoPais, mm)))
   }
 
   // Episodios históricos con toda la historia disponible (no solo la ventana).
-  const historia = { cedears: spx, merval: dividir(m.mervalPesos, m.ccl) }
+  const historia = { cedears: spx, merval }
   const episodios = ESCENARIOS_HISTORICOS.map((e) => {
     const [a, b] = EPISODIOS[e.id] ?? []
     const medido = {}
