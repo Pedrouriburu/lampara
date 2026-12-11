@@ -1,0 +1,45 @@
+name: Calibrar con precios reales
+
+# Baja series públicas y gratuitas (riesgo país, dólar CCL, Merval, S&P 500, tasa de EE.UU., BADLAR),
+# calcula volatilidades, sensibilidades y peores caídas, y las compara con los supuestos de la app.
+# No cambia la app ni la base: deja el resumen en esta corrida y los números en un artefacto.
+# No usa claves ni secretos.
+on:
+  workflow_dispatch:
+  schedule:
+    # El día 2 de cada mes, 9:00 de Buenos Aires.
+    - cron: "0 12 2 * *"
+  pull_request:
+    paths:
+      - "calibracion/**"
+      - "src/riesgo/supuestos.ts"
+      - ".github/workflows/calibrar.yml"
+
+concurrency:
+  group: calibrar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calibrar:
+    name: Bajar precios y calibrar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Calibrar
+        run: node calibracion/calibrar.mjs --guardar-crudos calibracion/crudos.json
+      - name: Guardar resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibracion
+          path: |
+            calibracion/resultado.json
+            calibracion/crudos.json
+          if-no-files-found: warn
+          retention-days: 90

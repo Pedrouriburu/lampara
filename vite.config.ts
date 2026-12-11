@@ -47,7 +47,7 @@ export default defineConfig({
   worker: { format: 'es' },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'agente/**/*.test.mjs'],
+    include: ['src/**/*.test.ts', 'agente/**/*.test.mjs', 'calibracion/**/*.test.mjs'],
     testTimeout: 30000,
   },
 })
