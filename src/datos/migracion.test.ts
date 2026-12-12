@@ -194,6 +194,36 @@ describe('migración de Supabase', () => {
     expect((await db.query('select * from public.tenencias')).rows).toHaveLength(1)
   })
 
+  it('guardar_edicion guarda la edición del día sin la clave, completa las fuentes y solo la llama el servidor', async () => {
+    const ejemplo = JSON.parse(readFileSync(new URL('../../agente/edicion-ejemplo.json', import.meta.url), 'utf8'))
+    const { fuentes: _, ...sinFuentes } = { ...ejemplo, fecha: '2026-12-12' }
+    await db.exec('reset role')
+    await db.query('insert into public.ediciones (fecha) values ($1)', ['2026-09-01'])
+    const r = await db.query<{ dia: string }>('select public.guardar_edicion($1::jsonb)::text as dia', [JSON.stringify(sinFuentes)])
+    expect(r.rows[0].dia).toBe('2026-12-12')
+    const fila = await db.query<{ panorama: string; items: unknown[]; escenarios_acciones: unknown[]; fuentes: { portal: string; url: string }[] }>(
+      `select panorama, items, escenarios_acciones, fuentes from public.ediciones where fecha = '2026-12-12'`,
+    )
+    expect(fila.rows[0].panorama).toBe(ejemplo.panorama)
+    expect(fila.rows[0].items).toHaveLength(ejemplo.items.length)
+    expect(fila.rows[0].escenarios_acciones).toHaveLength(ejemplo.escenariosAcciones.length)
+    const urls = new Set(ejemplo.items.map((i: { url: string }) => i.url))
+    expect(fila.rows[0].fuentes).toHaveLength(urls.size)
+    // La de más de 60 días se borra; guardar de nuevo la misma fecha la reemplaza.
+    expect((await db.query(`select * from public.ediciones where fecha = '2026-09-01'`)).rows).toHaveLength(0)
+    await db.query('select public.guardar_edicion($1::jsonb)', [JSON.stringify({ ...sinFuentes, panorama: 'x'.repeat(80) })])
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from public.ediciones where fecha = '2026-12-12'`)).rows[0].n).toBe(1)
+    // Una edición rota no se guarda.
+    await expect(db.query('select public.guardar_edicion($1::jsonb)', [JSON.stringify({ fecha: '2026-12-13' })])).rejects.toThrow(/panorama/)
+    // Desde la app no se puede llamar.
+    for (const rol of ['anon', 'authenticated'] as const) {
+      await como(rol, rol === 'authenticated' ? BETO : undefined)
+      await expect(db.query('select public.guardar_edicion($1::jsonb)', [JSON.stringify(sinFuentes)])).rejects.toThrow()
+    }
+    await db.exec('reset role')
+    await db.exec(`delete from public.ediciones where fecha = '2026-12-12'`)
+  })
+
   it('al borrar un usuario se borra todo lo suyo', async () => {
     await db.exec('reset role')
     await db.exec(`delete from auth.users where id = '${ANA}'`)
